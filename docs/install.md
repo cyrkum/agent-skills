@@ -22,6 +22,9 @@ another working directory:
 # Install only one skill
 ./install-skills.sh delegate-local-tasks
 
+# Install the fnox + age skill
+./install-skills.sh fnox-age
+
 # Use a different agents home
 ./install-skills.sh --agents-home "$HOME/.agents-work"
 
