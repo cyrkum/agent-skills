@@ -3,7 +3,7 @@
 Run `sh "$skill_dir/scripts/bootstrap.sh"` before using this skill. On macOS
 and Linux, the first successful run per user and hostname installs missing
 dependencies, starts Ollama if needed, downloads the small profile if missing,
-and runs its eight evidence checks. Later runs only check the completion marker;
+and runs its nine evidence checks. Later runs only check the completion marker;
 they do not check, repair, download, or requalify dependencies. This relies on
 the agent following the skill instructions; invoking `worker.py` directly does
 not trigger bootstrap.

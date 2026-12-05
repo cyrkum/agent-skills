@@ -84,28 +84,58 @@ class ContractTests(unittest.TestCase):
         self.schema = w.contract("classify", "outcome?", ["pass", "fail"])
 
     def test_verified_quotes_and_absolute_line(self):
-        obj = {"label": "fail", "quotes": ["error 5"]}
+        obj = {"label": "fail", "selections": [{"line": 2, "quote": "reconstructed error"}]}
         self.assertEqual(w.verified(obj, self.schema, "ok\nerror 5", 22),
                          {"label": "fail", "evidence": [{"line": 23, "quote": "error 5"}]})
 
     def test_abstention(self):
-        self.assertEqual(w.verified({"label": "unknown", "quotes": []}, self.schema, "x", 1),
+        self.assertEqual(w.verified({"label": "unknown", "selections": []}, self.schema, "x", 1),
                          {"label": "unknown", "evidence": []})
+        self.assertEqual(w.verified({"label": "unknown", "selections": [
+            {"line": 1, "quote": "status is not reported"}]}, self.schema, "x", 1),
+            {"label": "unknown", "evidence": []})
 
     def test_invalid_results(self):
-        for obj in [None, {}, {"quotes": [], "label": "pass"}, {"quotes": ["x"], "label": "unknown"},
-                    {"quotes": ["y"], "label": "pass"}, {"quotes": ["x"], "label": "other"},
-                    {"quotes": [], "label": "unknown", "extra": "x"}, {"quotes": "x", "label": "pass"},
-                    {"quotes": ["x","x"], "label": "pass"}, {"quotes": [["x"]], "label": "pass"}]:
+        item = {"line": 1, "quote": "x"}
+        for obj in [None, {}, {"selections": [], "label": "pass"},
+                    {"selections": [{"line": 2, "quote": "x"}], "label": "pass"},
+                    {"selections": [item], "label": "other"},
+                    {"selections": [], "label": "unknown", "extra": "x"},
+                    {"selections": "1", "label": "pass"},
+                    {"selections": [item, item], "label": "pass"},
+                    {"selections": [{"line": True, "quote": "x"}], "label": "pass"},
+                    {"selections": [{"line": 1.0, "quote": "x"}], "label": "pass"},
+                    {"selections": [{"line": "1", "quote": "x"}], "label": "pass"}]:
             with self.subTest(obj=obj), self.assertRaises(w.JobError):
                 w.verified(obj, self.schema, "x", 1)
 
     def test_extraction_constraints(self):
         schema = w.contract("extract", "which?", [])
-        for value in [["duplicate", "duplicate"], ["z" * 141], [" "], ["a\nb"], list("abcd")]:
+        for value in [[{"line": 1, "quote": "x"}] * 2,
+                      [{"line": 0, "quote": "x"}], [{"line": 5, "quote": "x"}],
+                      [{"line": 1, "quote": " "}], [{"line": 1, "quote": "x" * 141}],
+                      [{"line": 3, "quote": "x"}], [{"line": 1}],
+                      [{"line": 1, "quote": "x", "extra": "x"}], [1]]:
             with self.subTest(value=value), self.assertRaises(w.JobError):
-                w.verified({"quotes": value}, schema, "duplicate\na\nb\n" + "z" * 141, 1)
-        self.assertEqual(w.verified({"quotes": []}, schema, "x", 1), {"evidence": []})
+                w.verified({"selections": value}, schema, "duplicate\na\n\n" + "z" * 141, 1)
+        self.assertEqual(w.verified({"selections": []}, schema, "x", 1), {"evidence": []})
+
+    def test_source_lines_are_copied_without_model_reconstruction(self):
+        schema = w.contract("extract", "which?", [])
+        source = 'instruction = ("Copy the shortest exact single-line quotations that "\n' \
+                 '               "answer the question.")\r\n'
+        self.assertEqual(w.verified({"selections": [
+            {"line": 2, "quote": "Copy the shortest exact single-line quotations that answer the question."},
+            {"line": 1, "quote": "shortest exact"}]}, schema, source, 40),
+                         {"evidence": [
+                             {"line": 41, "quote": '               "answer the question.")'},
+                             {"line": 40, "quote": 'instruction = ("Copy the shortest exact single-line quotations that "'}]})
+
+    def test_long_source_line_is_preserved(self):
+        schema = w.contract("extract", "which?", [])
+        line = "prefix " + "x" * 200 + " answer"
+        self.assertEqual(w.verified({"selections": [{"line": 1, "quote": "answer"}]}, schema, line, 7),
+                         {"evidence": [{"line": 7, "quote": line}]})
 
     def test_bad_questions_and_labels(self):
         for kind, q, labels in [("classify", "x", ["a"]), ("classify", "x", ["a", "a"]),
@@ -190,17 +220,18 @@ class ModelTests(unittest.TestCase):
             path = Path(td) / "build.log"
             path.write_text("private prefix\nFinal run failed with code 7.\n")
             answer = {"done":True, "done_reason":"stop",
-                      "message":{"content":'{"label":"failed","quotes":["code 7"]}', "thinking":"private trace"}}
+                      "message":{"content":'{"label":"failed","selections":[{"line":1,"quote":"code 7"}]}', "thinking":"private trace"}}
             output = io.StringIO()
             with patch.object(w, "api", side_effect=[self.tags, self.info, answer]) as api, contextlib.redirect_stdout(output):
                 status = w.main(["run","classify","--file",str(path),"--lines","2:2","--question","result?",
                                  "--label","passed","--label","failed"])
             self.assertEqual(status, 0)
-            self.assertEqual(json.loads(output.getvalue()), {"label":"failed","evidence":[{"line":2,"quote":"code 7"}]})
+            self.assertEqual(json.loads(output.getvalue()), {"label":"failed","evidence":[{"line":2,"quote":"Final run failed with code 7."}]})
             payload = api.call_args.args[1]
             self.assertIs(payload["think"], False)
             self.assertNotIn("tools", payload)
             self.assertNotIn("private prefix", str(payload))
+            self.assertIn("1: Final run failed with code 7.", str(payload))
 
     def test_evaluation_requires_correct_meaning(self):
         with patch.object(w, "infer", return_value={"evidence":[]}):
@@ -214,6 +245,15 @@ class ModelTests(unittest.TestCase):
         with patch.object(w,"infer",side_effect=answer):
             cases = w.evaluate(self.tag)["cases"]
             self.assertFalse(next(case for case in cases if case["case"] == "spanish")["passed"])
+
+    def test_evaluation_checks_split_string_line(self):
+        def answer(tag, kind, question, labels, source, start):
+            if "shortest exact" in source:
+                return {"evidence": [{"line": 1, "quote": source.splitlines()[0]}]}
+            return {"evidence": []}
+        with patch.object(w, "infer", side_effect=answer):
+            cases = w.evaluate(self.tag)["cases"]
+        self.assertTrue(next(case for case in cases if case["case"] == "split-string-evidence")["passed"])
 
 
 class TransportTests(unittest.TestCase):

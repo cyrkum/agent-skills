@@ -2,7 +2,7 @@
 
 ## Runtime and model selection
 
-On 2026-11-26, the inspected Apple Silicon Mac had 64 GB unified memory, Python 3.14.7, and Ollama 0.40.18. The profiles below passed the eight evidence cases in `worker.py`. Re-evaluate after changing weights, Ollama, or the worker prompt. These checks do not qualify a model for programming.
+On 2026-11-26, the inspected Apple Silicon Mac had 64 GB unified memory, Python 3.14.7, and Ollama 0.40.18. The profiles below passed the original eight evidence cases in `worker.py`. Re-evaluate after changing weights, Ollama, or the worker prompt. These checks do not qualify a model for programming.
 
 Use one quantized model at a time. Model suitability is a property of the task and locally measured results. Ollama supports Apple M-series CPU and GPU execution. [Ollama macOS requirements](https://docs.ollama.com/macos)
 
@@ -11,7 +11,7 @@ Use one quantized model at a time. Model suitability is a property of the task a
 | small | `qwen3.5:9b-q4_K_M` | 6.6 GB | First qualified candidate for short classifications and literal extractions. |
 | standard | `phi4:14b` | 9.1 GB | Independent qualified candidate when the first misses a representative case. |
 
-Registry sizes can change with tag updates. Run identical cases on each candidate and record accuracy, case latency, and model digest when comparing revisions. The first timed inference may include load time. Choose the smallest passing model on representative local records. The eight included cases establish basic behavior. Add known answers from the intended workload before relying on it for consequential decisions. The 2B and 4B Qwen 3.5, Gemma 3 4B, and pre-existing Gemma 4 26B failed at least one case under the earlier worker. [Qwen model variants](https://ollama.com/library/qwen3.5/tags) · [Phi-4 model](https://ollama.com/library/phi4)
+Registry sizes can change with tag updates. Run identical cases on each candidate and record accuracy, case latency, and model digest when comparing revisions. The first timed inference may include load time. Choose the smallest passing model on representative local records. The nine included cases establish basic behavior. Add known answers from the intended workload before relying on it for consequential decisions. The 2B and 4B Qwen 3.5, Gemma 3 4B, and pre-existing Gemma 4 26B failed at least one case under the earlier worker. [Qwen model variants](https://ollama.com/library/qwen3.5/tags) · [Phi-4 model](https://ollama.com/library/phi4)
 
 For code, run the [coding exercise](coding-exercise.md) as well as examples
 representative of the actual task. A model that passes evidence checks may
@@ -85,11 +85,11 @@ For example, if line 83 reads `Final build failed with exit code 7.`, a valid lo
 {"label":"failed","evidence":[{"line":83,"quote":"failed with exit code 7"}]}
 ```
 
-The script accepts up to 5,000 UTF-8 bytes per job. Split longer records at semantic boundaries such as attempts or sections. `--lines A:B` uses 1-based inclusive physical lines. Its end may extend beyond the file. A returned line identifies an occurrence of the quote. The parent must still establish that it refers to the correct attempt or subject. Avoid inferring absence in a whole document from one range. For quantities, dates, or multiple similar identifiers, retain enough surrounding text to disambiguate the claim.
+The script accepts up to 5,000 UTF-8 bytes per job. Split longer records at semantic boundaries such as attempts or sections. `--lines A:B` uses 1-based inclusive physical lines. Its end may extend beyond the file. The model proposes quotations and relative physical line numbers; the worker checks the numbers and copies the selected lines verbatim with absolute line numbers. The parent must still establish that each selected line refers to the correct attempt or subject. Avoid inferring absence in a whole document from one range. For quantities, dates, or multiple similar identifiers, retain enough surrounding text to disambiguate the claim.
 
 ## Context reduction and failure handling
 
-Pass paths before opening source files in the upstream conversation. The client sends the question and selected bytes to the local daemon. It returns at most one quoted line fragment for classification or three for extraction, up to 140 characters each. It checks every quote against the input. A valid schema and literal quotation establish format and provenance. The parent evaluates relevance and meaning. For a deterministic answer already obtainable in a few bytes, use a local parser or search directly.
+Pass paths before opening source files in the upstream conversation. The client sends the question and numbered source lines to the local daemon. The model returns at most one quotation and line number for classification or three for extraction. The worker checks that each line number is distinct and within the selected range, discards the model's quotation, then copies the corresponding full line from the original input. This avoids failures caused by reconstructed or reformatted quotations. A valid line reference establishes provenance; the parent evaluates relevance and meaning. A long physical line can produce a long response, so select narrow ranges when possible. For a deterministic answer already obtainable in a few bytes, use a local parser or search directly.
 
 To measure a run, use shell redirection, e.g. `python3 "$worker" run ... > result.json`, and compare `wc -c` for the selected excerpt and the compact result. Include the command and other parent messages when analyzing upstream billing. Local Ollama token counts, byte differences, and provider-billed upstream tokens measure different things. A brief result can still cost more context than a tiny original record.
 
