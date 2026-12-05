@@ -1,0 +1,5 @@
+default_provider = "age"
+
+[providers.age]
+type = "age"
+recipients = ["age1gc9p6wl5ylk44xvfmpj94x5qdhqnpqs6m5sdylvucrc0cyrryfvsc2c8lu"]
